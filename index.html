@@ -75,6 +75,14 @@
   .orderBtns button { background:none; border:none; cursor:pointer; color:rgba(255,255,255,.7); font-size:11px; padding:1px 4px; line-height:1; }
   .orderBtns button:disabled { opacity:.2; cursor:default; }
   .lekName { font-size:17px; font-weight:700; color:#fff; word-break:break-word; }
+  .nameEditBtn { background:none; border:none; color:rgba(255,255,255,.6); cursor:pointer; padding:4px; display:inline-flex; align-items:center; border-radius:7px; flex-shrink:0; }
+  .nameEditBtn:hover { color:#fff; background:rgba(255,255,255,.15); }
+  .nameEditRow { display:flex; align-items:center; gap:6px; min-width:0; flex:1; }
+  .lekTop .left.editing { flex:1; }
+  .nameEditRow input[type=text] { padding:6px 10px; font-size:15px; font-weight:700; min-width:0; }
+  .nameEditRow button { width:30px; height:30px; border-radius:9px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; flex-shrink:0; color:#fff; }
+  .nameOkBtn { background:rgba(52,211,153,.4); border:1px solid rgba(52,211,153,.5); }
+  .nameCancelBtn { background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.3); }
   .lekTop .right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
   .pill { padding:4px 10px; border-radius:20px; font-size:12px; font-weight:600; border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; }
   .pill.ok { background:rgba(52,211,153,.30); border-color:rgba(52,211,153,.4); color:#A7F3D0; }
@@ -159,6 +167,8 @@ const ICONS = {
   up: '<path d="m18 15-6-6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+  ok: '<path d="M20 6 9 17l-5-5"/>',
   hourglass: '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
 };
 
@@ -176,6 +186,8 @@ let state = {
   showReminder: false,
   reminderClosed: false,
   kupno: {},
+  editingId: null,
+  editName: '',
   form: { name: '', stock: '', dose: '' },
   formErr: '',
 };
@@ -442,6 +454,38 @@ function setDose(id, val) {
 
 function updateKupno(id, val) { state.kupno[id] = val; }
 
+// ─── Edycja nazwy (zmienia WYŁĄCZNIE pole name — zapas/dawka nietknięte) ──
+function startEditName(id) {
+  const lek = state.leki.find(l => l.id === id);
+  if (!lek) return;
+  state.editingId = id;
+  state.editName = lek.name;
+  render();
+  const el = document.querySelector(`[data-focus-id="name-${id}"]`);
+  if (el) { el.focus(); el.select(); }
+}
+
+function cancelEditName() {
+  state.editingId = null;
+  state.editName = '';
+  render();
+}
+
+function saveEditName(id) {
+  const newName = (state.editName || '').trim();
+  const lek = state.leki.find(l => l.id === id);
+  if (!lek || !newName || newName === lek.name) { cancelEditName(); return; }
+  state.leki = state.leki.map(l => l.id === id ? { ...l, name: newName } : l);
+  state.editingId = null;
+  state.editName = '';
+  saveData();
+  render();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function addKupno(id) {
   const n = parseFloat(state.kupno[id] ?? '');
   if (isNaN(n) || n <= 0) return;
@@ -563,17 +607,26 @@ function buildHTML() {
       const accent = status === 'critical' ? '#EF4444' : status === 'warning' ? '#F59E0B' : '#34D399';
       html += `<div class="lekCard" style="border-left-color:${accent}">
         <div class="lekTop">
-          <div class="left">
+          <div class="left${state.editingId === lek.id ? ' editing' : ''}">
             <div class="orderBtns">
               <button onclick="moveLek(${lek.id},-1)" ${idx === 0 ? 'disabled' : ''}>${icon('up', 13)}</button>
               <button onclick="moveLek(${lek.id},1)" ${idx === sorted.length - 1 ? 'disabled' : ''}>${icon('down', 13)}</button>
             </div>
-            <span class="lekName">${lek.name}</span>
+            ${state.editingId === lek.id ? `
+            <div class="nameEditRow">
+              <input type="text" data-focus-id="name-${lek.id}" value="${escapeHtml(state.editName)}" maxlength="60"
+                oninput="state.editName = this.value"
+                onkeydown="if(event.key==='Enter') saveEditName(${lek.id}); if(event.key==='Escape') cancelEditName();">
+              <button class="nameOkBtn" onclick="saveEditName(${lek.id})" title="Zapisz nazwę">${icon('ok', 15)}</button>
+              <button class="nameCancelBtn" onclick="cancelEditName()" title="Anuluj">${icon('x', 14)}</button>
+            </div>` : `
+            <span class="lekName">${escapeHtml(lek.name)}</span>
+            <button class="nameEditBtn" onclick="startEditName(${lek.id})" title="Zmień nazwę">${icon('pencil', 14)}</button>`}
           </div>
-          <div class="right">
+          ${state.editingId === lek.id ? '' : `<div class="right">
             ${pillHtml(days)}
             <button class="delBtn" onclick="usunLek(${lek.id})">${icon('x', 14)}</button>
-          </div>
+          </div>`}
         </div>
         ${stepRowHtml('Zapas', lek.stock, `adjStock(${lek.id},-${lek.dose})`, `adjStock(${lek.id},${lek.dose})`, `(function(v){setStock(${lek.id},v)})`, `stock-${lek.id}`)}
         ${stepRowHtml('Dawka / dzień', lek.dose, `adjDose(${lek.id},-0.25)`, `adjDose(${lek.id},0.25)`, `(function(v){setDose(${lek.id},v)})`, `dose-${lek.id}`)}
